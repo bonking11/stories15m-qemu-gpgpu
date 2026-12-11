@@ -1,0 +1,12 @@
+*.bin
+*.o
+*.a
+*.ko
+*.qcow2
+*.fd
+/run.c
+/run_gpu.c
+/run_cpu
+/run_gpu
+/test_qproj
+/verify-story.*/

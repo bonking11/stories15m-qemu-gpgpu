@@ -1,0 +1,55 @@
+--- a/run_gpu.c
++++ b/run_gpu.c
+@@ -229,5 +229,7 @@
+ }
+ 
++#include "qproj_gpu.h"
++
+ float* forward(Transformer* transformer, int token, int pos) {
+ 
+     // a few convenience variables
+@@ -258,6 +260,22 @@
+ 
+         // qkv matmuls for this position
+-        matmul(s->q, s->xb, w->wq + l*dim*dim, dim, dim);
++        if (l == 0) {
++            if (qproj_gpu_run(s->xb, s->q) < 0) {
++                fprintf(stderr, "[qproj] GPU execution failed at pos=%d\n", pos);
++                qproj_gpu_destroy();
++                exit(EXIT_FAILURE);
++            }
++            if (qproj_gpu_verification_enabled()) {
++                float cpu_q[QPROJ_DIM];
++                matmul(cpu_q, s->xb, w->wq, dim, dim);
++                if (qproj_gpu_check(s->q, cpu_q, pos) < 0) {
++                    qproj_gpu_destroy();
++                    exit(EXIT_FAILURE);
++                }
++            }
++        } else {
++            matmul(s->q, s->xb, w->wq + l*dim*dim, dim, dim);
++        }
+         matmul(s->k, s->xb, w->wk + l*dim*kv_dim, dim, kv_dim);
+         matmul(s->v, s->xb, w->wv + l*dim*kv_dim, dim, kv_dim);
+ 
+@@ -957,4 +975,13 @@
++    const char *qproj_kernel = getenv("QPROJ_KERNEL");
++    if (qproj_gpu_init(transformer.weights.wq, transformer.config.dim,
++                       qproj_kernel ? qproj_kernel : "/tmp/gemm.bin") < 0) {
++        free_sampler(&sampler);
++        free_tokenizer(&tokenizer);
++        free_transformer(&transformer);
++        return EXIT_FAILURE;
++    }
++
+     // run!
+     if (strcmp(mode, "generate") == 0) {
+         generate(&transformer, &tokenizer, &sampler, prompt, steps);
+     } else if (strcmp(mode, "chat") == 0) {
+@@ -967,5 +994,6 @@
+     // memory and file handles cleanup
++    qproj_gpu_destroy();
+     free_sampler(&sampler);
+     free_tokenizer(&tokenizer);
+     free_transformer(&transformer);
+     return 0;
